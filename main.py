@@ -104,50 +104,62 @@ def now_tehran():
     return datetime.datetime.now(TEHRAN_TZ)
 
 
-def load_quotes():
+def load_quotes(path=None):
+    path = path or QUOTES_FILE
     try:
-        with open(QUOTES_FILE, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             lines = [line.strip() for line in f if line.strip()]
     except FileNotFoundError:
         lines = []
     return lines or ["هر روز یک شروع تازه است."]
 
 
-def load_state(count):
-    """ترتیب قرعه‌کشی جمله‌ها و جای فعلی را از فایل می‌خواند."""
+CATEGORY_FILES = {
+    "motivational": "quotes.txt",
+    "facts": "facts.txt",
+    "health": "health.txt",
+    "poetry": "poetry.txt",
+    "tech": "tech.txt",
+    "business": "business.txt",
+    "family": "family.txt",
+    "nature": "nature.txt",
+    "night": "night.txt",
+}
+
+POST_PLAN = {
+    6: ("morning", "motivational"),
+    8: ("hourly", "motivational"),
+    10: ("hourly", "facts"),
+    12: ("hourly", "health"),
+    14: ("hourly", "poetry"),
+    16: ("hourly", "tech"),
+    18: ("hourly", "business"),
+    20: ("hourly", "family"),
+    22: ("hourly", "nature"),
+    0: ("hourly", "night"),
+}
+
+
+def load_all_state():
     state = {}
     try:
         with open(STATE_FILE, "r", encoding="utf-8") as f:
             state = json.load(f)
     except Exception:
         state = {}
-
-    order = state.get("order")
-    if not isinstance(order, list) or sorted(order) != list(range(count)):
-        order = list(range(count))
-        random.shuffle(order)
-        state = {"order": order, "position": 0}
-
-    position = state.get("position", 0)
-    if not isinstance(position, int) or position < 0 or position > count:
-        position = 0
-    return {"order": order, "position": position}
-
-
-def pick_quote(quotes, state):
-    """جمله بعدی صف را می‌دهد؛ وقتی صف تمام شد، از اول شروع می‌کند."""
-    order = state["order"]
-    position = state["position"]
-    if position >= len(order):
-        print("🔄 همه جمله‌ها استفاده شدند؛ دور جدید شروع می‌شود.")
-        order = list(range(len(quotes)))
-        random.shuffle(order)
-        position = 0
-    quote = quotes[order[position]]
-    return quote, {"order": order, "position": position + 1}
+    if "files" not in state:
+        old = state
+        state = {"files": {}}
+        if isinstance(old.get("order"), list):
+            state["files"]["quotes.txt"] = {
+                "order": old["order"],
+                "position": old.get("position", 0),
+            }
+    state.setdefault("files", {})
+    return state
 
 
-def save_state(state):
+def save_all_state(state):
     try:
         with open(STATE_FILE, "w", encoding="utf-8") as f:
             json.dump(state, f)
@@ -155,6 +167,35 @@ def save_state(state):
     except Exception as exc:
         print(f"⚠️ ذخیره وضعیت: {exc}")
         return False
+
+
+def load_state_for(filename, count):
+    all_state = load_all_state()
+    entry = all_state["files"].get(filename, {})
+    order = entry.get("order")
+    if not isinstance(order, list) or sorted(order) != list(range(count)):
+        order = list(range(count))
+        random.shuffle(order)
+        entry = {"order": order, "position": 0}
+    position = entry.get("position", 0)
+    if not isinstance(position, int) or position < 0 or position > count:
+        position = 0
+    return all_state, {"order": order, "position": position}
+
+
+def pick_quote_for(filename, quotes):
+    all_state, entry = load_state_for(filename, len(quotes))
+    order = entry["order"]
+    position = entry["position"]
+    if position >= len(order):
+        print(f"🔄 {filename}: همه استفاده شدند؛ دور جدید.")
+        order = list(range(len(quotes)))
+        random.shuffle(order)
+        position = 0
+    quote = quotes[order[position]]
+    new_entry = {"order": order, "position": position + 1}
+    all_state["files"][filename] = new_entry
+    return quote, all_state
 
 
 TEXT_URL = "https://text.pollinations.ai"
@@ -453,16 +494,31 @@ def main():
     if mode == "auto":
         mode = "morning" if dt.hour == MORNING_HOUR_IRAN else "hourly"
 
-    quotes = load_quotes()
-    state = load_state(len(quotes))
-    quote, new_state = pick_quote(quotes, state)
-    print(f"🕒 {dt:%Y-%m-%d %H:%M} تهران | حالت: {mode} | جمله {to_fa(new_state['position'])} از {to_fa(len(quotes))}")
+    planned_mode, planned_category = POST_PLAN.get(dt.hour, ("hourly", "motivational"))
+    if mode == "morning":
+        category = "motivational"
+    elif mode == "hourly" and dt.hour in POST_PLAN:
+        category = planned_category
+    else:
+        category = "motivational"
+
+    filename = CATEGORY_FILES.get(category, "quotes.txt")
+    filepath = os.path.join(BASE_DIR, filename)
+    quotes = load_quotes(filepath)
+    quote, all_state = pick_quote_for(filename, quotes)
+    print(
+        f"🕒 {dt:%Y-%m-%d %H:%M} تهران | حالت: {mode} | دسته: {category} | "
+        f"جمله {to_fa(all_state['files'][filename]['position'])} از {to_fa(len(quotes))}"
+    )
 
     if mode == "morning":
         caption = trim_caption(build_morning_text(quote, dt))
         prompt = build_image_prompt(
             quote, extra="a peaceful city at sunrise, warm golden morning light, fresh new day"
         )
+    elif category == "night":
+        caption = trim_caption(build_hourly_text(quote))
+        prompt = build_image_prompt(quote, extra="a calm quiet night sky with soft moonlight, peaceful")
     else:
         caption = trim_caption(build_hourly_text(quote))
         prompt = build_image_prompt(quote)
@@ -482,7 +538,7 @@ def main():
         return 0
 
     if send_photo(image_bytes, caption):
-        save_state(new_state)
+        save_all_state(all_state)
         print("🎉 پست ارسال شد.")
         return 0
     print("❌ ارسال نشد.")

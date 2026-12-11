@@ -2,10 +2,8 @@ name: Bale Auto Post
 
 on:
   schedule:
-    # هر ساعت، دقیقه صفر (به وقت UTC)
-    - cron: '0 * * * *'
-    # ساعت ۶ صبح ایران = ۲:۳۰ بامداد UTC
-    - cron: '30 2 * * *'
+    # ۱۰ پست در روز (به وقت ایران): ۶، ۸، ۱۰، ۱۲، ۱۴، ۱۶، ۱۸، ۲۰، ۲۲ و ۰
+    - cron: '30 2,4,6,8,10,12,14,16,18,20 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -27,7 +25,7 @@ concurrency:
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -46,10 +44,10 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
         run: |
-          if [ "${{ github.event.schedule }}" = "30 2 * * *" ]; then
-            MODE="morning"
-          elif [ -n "${{ github.event.inputs.mode }}" ]; then
+          if [ -n "${{ github.event.inputs.mode }}" ]; then
             MODE="${{ github.event.inputs.mode }}"
+          elif [ "$(date -u +%H)" = "02" ]; then
+            MODE="morning"
           else
             MODE="hourly"
           fi
