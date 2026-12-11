@@ -1,98 +1,89 @@
 import os
-import urllib.parse
-import feedparser
+import random
 import requests
-import re
-import io
+import urllib.parse
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHANNEL_ID = os.environ.get("CHANNEL_ID")
 
-def get_latest_news():
-    # دریافت آخرین خبر از فید RSS
-    feed_url = "https://www.zoomit.ir/feed/"
-    feed = feedparser.parse(feed_url)
-    
-    if not feed.entries:
-        return None, None
-        
-    latest = feed.entries[0]
-    clean_title = re.sub('<[^<]+>', '', latest.title)
-    return clean_title, latest.link
+def get_random_quote():
+    try:
+        with open("quotes.txt", "r", encoding="utf-8") as f:
+            lines = [line.strip() for line in f.readlines() if line.strip()]
+            if not lines:
+                return "هر روز یک شروع تازه است."
+            return random.choice(lines)
+    except FileNotFoundError:
+        return "زندگی زیباست."
 
-def generate_ai_image(title):
-    # ساخت پرامپت انگلیسی برای هوش مصنوعی (مدل‌های تصویرساز با انگلیسی بهتر کار می‌کنند)
-    prompt = f"A high-quality, modern, and relevant digital art illustration for a news article titled: '{title}'. Clean, vibrant."
+def generate_ai_image():
+    prompt = "A beautiful, inspiring, cinematic nature landscape with soft sunlight, peaceful, highly detailed, 8k resolution, digital art"
     encoded_prompt = urllib.parse.quote(prompt)
     image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=512&nologo=true&model=flux"
     
-    print("⬇️ در حال دانلود تصویر از هوش مصنوعی...")
+    print("🎨 در حال ساخت تصویر با هوش مصنوعی...")
     try:
-        # دانلود عکس در پایتون (با تایم‌اوت ۳۰ ثانیه چون ساخت عکس زمان می‌برد)
         response = requests.get(image_url, timeout=30)
         if response.status_code == 200:
-            print("✅ تصویر با موفقیت دانلود شد.")
-            return response.content # برگرداندن بایت‌های عکس
-        else:
-            print(f"❌ خطا در دانلود تصویر. کد: {response.status_code}")
-            return None
+            return response.content
+        return None
     except Exception as e:
-        print(f"❌ خطای شبکه در دانلود تصویر: {e}")
+        print(f"❌ خطای شبکه در تصویر: {e}")
         return None
 
-def send_to_bale(image_bytes, text):
+def send_to_bale(image_bytes, quote):
     bot_token = BOT_TOKEN.strip()
     channel_id = CHANNEL_ID.strip()
     
-    # ۱. اگر عکس دانلود شده بود، آن را آپلود می‌کنیم
+    # ✨ طراحی متن پایانی (Footer) با ایموجی‌های متنی جذاب
+    footer = (
+        "\n\n"
+        "╭──────────────────╮\n"
+        "   ✨ <b>به ما بپیوندید</b> ✨\n"
+        "🚀 هر روز پر از انرژی و انگیزه\n"
+        "👇 عضویت در کانال ما 👇\n"
+        "💎 <b>@NewsBig</b> 💎\n"
+        "╰──────────────────╯"
+    )
+    
+    # ترکیب جمله اصلی با متن پایانی
+    text = f"🌱 <b>{quote}</b>{footer}"
+    
     if image_bytes:
-        print("🚀 در حال آپلود عکس به بله...")
+        print("🚀 در حال ارسال تصویر و متن به بله...")
         url = f"https://tapi.bale.ai/bot{bot_token}/sendPhoto"
-        
-        # استفاده از multipart/form-data برای آپلود فایل
         files = {'photo': ('image.jpg', image_bytes)}
-        data = {'chat_id': channel_id, 'caption': text}
+        # اضافه کردن parse_mode برای فعال شدن تگ‌های HTML
+        data = {'chat_id': channel_id, 'caption': text, 'parse_mode': 'HTML'}
         
         response = requests.post(url, data=data, files=files)
         
         if response.status_code == 200:
-            print("🎉 پیام تصویری با موفقیت ارسال شد.")
-            return # کار تمام است
+            print("🎉 پست انگیزشی همراه با تصویر و فوتر جذاب ارسال شد.")
         else:
-            print(f"❌ خطای بله در آپلود عکس! کد: {response.status_code}")
-            print(f"متن خطا: {response.text}") # این خط به ما می‌گوید چرا رد شد
-            
-    # ۲. اگر عکسی نبود یا آپلود عکس شکست خورد، فقط متن می‌فرستیم
+            print(f"❌ خطای بله در ارسال عکس: {response.text}")
+            send_text_only(bot_token, channel_id, text)
+    else:
+        send_text_only(bot_token, channel_id, text)
+
+def send_text_only(bot_token, channel_id, text):
     print("⚠️ ارسال فقط متن (بدون عکس)...")
     url = f"https://tapi.bale.ai/bot{bot_token}/sendMessage"
-    payload = {
-        "chat_id": channel_id,
-        "text": text
-    }
+    # اضافه کردن parse_mode برای فعال شدن تگ‌های HTML
+    payload = {"chat_id": channel_id, "text": text, "parse_mode": "HTML"}
     response = requests.post(url, json=payload)
-    
     if response.status_code == 200:
-        print("✅ متن با موفقیت ارسال شد.")
+        print("✅ متن بدون عکس ارسال شد.")
     else:
         print(f"❌ خطای بله در ارسال متن: {response.text}")
 
 def main():
-    print("--- شروع اجرای ربات ---")
-    title, link = get_latest_news()
+    print("--- شروع اجرای ربات انگیزشی ---")
+    quote = get_random_quote()
+    print(f"💬 جمله انتخاب شده: {quote}")
     
-    if not title:
-        print("❌ خبری یافت نشد.")
-        return
-        
-    print(f"📰 خبر: {title[:40]}...")
-    
-    text = f"📰 <b>{title}</b>\n\n🔗 <a href='{link}'>ادامه مطلب</a>"
-    
-    # دانلود عکس
-    image_bytes = generate_ai_image(title)
-    
-    # ارسال به بله
-    send_to_bale(image_bytes, text)
+    image_bytes = generate_ai_image()
+    send_to_bale(image_bytes, quote)
 
 if __name__ == "__main__":
     main()
