@@ -16,6 +16,7 @@ import requests
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 QUOTES_FILE = os.path.join(BASE_DIR, "quotes.txt")
 OCCASIONS_FILE = os.path.join(BASE_DIR, "occasions.json")
+STATE_FILE = os.path.join(BASE_DIR, "state.json")
 
 BOT_TOKEN = (os.environ.get("BOT_TOKEN") or "").strip()
 CHANNEL_ID = (os.environ.get("CHANNEL_ID") or "").strip()
@@ -112,12 +113,48 @@ def load_quotes():
     return lines or ["هر روز یک شروع تازه است."]
 
 
-def get_random_quote(quotes, keywords=None):
-    if keywords:
-        picked = [q for q in quotes if any(k in q for k in keywords)]
-        if picked:
-            return random.choice(picked)
-    return random.choice(quotes)
+def load_state(count):
+    """ترتیب قرعه‌کشی جمله‌ها و جای فعلی را از فایل می‌خواند."""
+    state = {}
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            state = json.load(f)
+    except Exception:
+        state = {}
+
+    order = state.get("order")
+    if not isinstance(order, list) or sorted(order) != list(range(count)):
+        order = list(range(count))
+        random.shuffle(order)
+        state = {"order": order, "position": 0}
+
+    position = state.get("position", 0)
+    if not isinstance(position, int) or position < 0 or position > count:
+        position = 0
+    return {"order": order, "position": position}
+
+
+def pick_quote(quotes, state):
+    """جمله بعدی صف را می‌دهد؛ وقتی صف تمام شد، از اول شروع می‌کند."""
+    order = state["order"]
+    position = state["position"]
+    if position >= len(order):
+        print("🔄 همه جمله‌ها استفاده شدند؛ دور جدید شروع می‌شود.")
+        order = list(range(len(quotes)))
+        random.shuffle(order)
+        position = 0
+    quote = quotes[order[position]]
+    return quote, {"order": order, "position": position + 1}
+
+
+def save_state(state):
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        return True
+    except Exception as exc:
+        print(f"⚠️ ذخیره وضعیت: {exc}")
+        return False
 
 
 TEXT_URL = "https://text.pollinations.ai"
@@ -417,16 +454,16 @@ def main():
         mode = "morning" if dt.hour == MORNING_HOUR_IRAN else "hourly"
 
     quotes = load_quotes()
-    print(f"🕒 {dt:%Y-%m-%d %H:%M} تهران | حالت: {mode} | جمله‌ها: {len(quotes)}")
+    state = load_state(len(quotes))
+    quote, new_state = pick_quote(quotes, state)
+    print(f"🕒 {dt:%Y-%m-%d %H:%M} تهران | حالت: {mode} | جمله {to_fa(new_state['position'])} از {to_fa(len(quotes))}")
 
     if mode == "morning":
-        quote = get_random_quote(quotes, ["امید", "صبح", "روز", "آرزو", "خورشید", "شروع"])
         caption = trim_caption(build_morning_text(quote, dt))
         prompt = build_image_prompt(
             quote, extra="a peaceful city at sunrise, warm golden morning light, fresh new day"
         )
     else:
-        quote = get_random_quote(quotes)
         caption = trim_caption(build_hourly_text(quote))
         prompt = build_image_prompt(quote)
 
@@ -445,6 +482,7 @@ def main():
         return 0
 
     if send_photo(image_bytes, caption):
+        save_state(new_state)
         print("🎉 پست ارسال شد.")
         return 0
     print("❌ ارسال نشد.")
