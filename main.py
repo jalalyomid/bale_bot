@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """ربات پست خودکار کانال بله: جمله انگیزشی، تصویر هوش مصنوعی، پست صبحگاهی با تقویم."""
 
+import base64
 import datetime
+import io
 import json
 import os
 import random
@@ -21,6 +23,9 @@ CHANNEL_TAG = (os.environ.get("CHANNEL_TAG") or "@NewsBig").strip()
 
 IMAGE_WIDTH = 1024
 IMAGE_HEIGHT = 512
+HORDE_URL = "https://aihorde.net/api/v2"
+HORDE_ANON_KEY = "0000000000"
+HORDE_BUDGET_SECONDS = 210
 CAPTION_LIMIT = 1024
 TEHRAN_TZ = datetime.timezone(datetime.timedelta(hours=3, minutes=30))
 MORNING_HOUR_IRAN = 6
@@ -133,7 +138,84 @@ def build_image_prompt(quote, extra=""):
     return ", ".join(parts) + ", " + STYLE
 
 
-def fetch_image(prompt, retries=3):
+def to_jpeg(image_bytes):
+    """Bale فقط JPEG و PNG را می‌پذیرد؛ خروجی WebP را به JPEG تبدیل می‌کند."""
+    if not image_bytes or image_bytes[:3] == b"\xff\xd8\xff":
+        return image_bytes
+    try:
+        from PIL import Image
+
+        image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        output = io.BytesIO()
+        image.save(output, "JPEG", quality=90)
+        return output.getvalue()
+    except Exception as exc:
+        print(f"⚠️ تبدیل تصویر: {exc}")
+        return None
+
+
+def fetch_image_horde(prompt, budget=HORDE_BUDGET_SECONDS):
+    """سرویس جایگزین: AI Horde با کلید ناشناس و بدون ثبت‌نام."""
+    headers = {"apikey": HORDE_ANON_KEY}
+    payload = {
+        "prompt": prompt,
+        "params": {"width": 768, "height": 384, "steps": 20, "n": 1},
+        "nsfw": False,
+        "censor_nsfw": True,
+        "trusted_workers": False,
+    }
+    try:
+        submit = requests.post(
+            f"{HORDE_URL}/generate/async", json=payload, headers=headers, timeout=30
+        )
+        job_id = submit.json().get("id")
+    except Exception as exc:
+        print(f"⚠️ Horde ارسال نشد: {exc}")
+        return None
+    if not job_id:
+        print(f"⚠️ Horde پاسخ نامعتبر: {submit.text[:200]}")
+        return None
+
+    print(f"🎨 Horde صف: {job_id}")
+    deadline = time.time() + budget
+    while time.time() < deadline:
+        try:
+            check = requests.get(
+                f"{HORDE_URL}/generate/check/{job_id}", headers=headers, timeout=20
+            ).json()
+        except Exception:
+            check = {}
+        if check.get("faulted"):
+            print("⚠️ Horde خطا داد.")
+            return None
+        if check.get("done"):
+            break
+        time.sleep(10)
+    else:
+        print("⚠️ Horde در زمان مجاز تمام نشد.")
+        return None
+
+    try:
+        status = requests.get(
+            f"{HORDE_URL}/generate/status/{job_id}", headers=headers, timeout=30
+        ).json()
+        generations = status.get("generations") or []
+        if not generations:
+            print(f"⚠️ Horde تصویر نداد: {status.get('message', '')}")
+            return None
+        image = generations[0].get("img") or ""
+        if image.startswith("http"):
+            data = requests.get(image, timeout=90).content
+        else:
+            data = base64.b64decode(image)
+        if len(data) > 5000:
+            return to_jpeg(data)
+    except Exception as exc:
+        print(f"⚠️ Horde دانلود تصویر: {exc}")
+    return None
+
+
+def fetch_image(prompt, retries=2):
     encoded = urllib.parse.quote(prompt)
     for attempt in range(1, retries + 1):
         seed = random.randint(100000, 999999)
@@ -143,14 +225,16 @@ def fetch_image(prompt, retries=3):
             f"?width={IMAGE_WIDTH}&height={IMAGE_HEIGHT}&nologo=true&seed={seed}"
         )
         try:
-            response = requests.get(url, timeout=120)
+            response = requests.get(url, timeout=60)
             if response.status_code == 200 and len(response.content) > 5000:
                 return response.content
             print(f"⚠️ تصویر (تلاش {attempt}): کد {response.status_code}")
         except Exception as exc:
             print(f"⚠️ خطای شبکه تصویر (تلاش {attempt}): {exc}")
         time.sleep(8 * attempt)
-    return None
+
+    print("🔁 سرویس دوم (AI Horde) را امتحان می‌کنم.")
+    return fetch_image_horde(prompt)
 
 
 def load_occasions():

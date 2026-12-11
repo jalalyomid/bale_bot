@@ -1,3 +1,4 @@
 requests
 jdatetime
 hijridate
+pillow
