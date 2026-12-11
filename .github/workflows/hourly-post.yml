@@ -2,8 +2,9 @@ name: Hourly Bale Post
 
 on:
   schedule:
-    - cron: '*/10 * * * *' 
-  workflow_dispatch:       # برای تست دستی
+    # تغییر به هر 1 ساعت (دقیقه صفر)
+    - cron: '0 * * * *' 
+  workflow_dispatch: 
 
 jobs:
   post-news:
@@ -15,12 +16,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install uv
-        run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install requests
       - name: Run bot script
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
