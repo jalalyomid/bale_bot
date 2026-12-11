@@ -120,21 +120,57 @@ def get_random_quote(quotes, keywords=None):
     return random.choice(quotes)
 
 
+TEXT_URL = "https://text.pollinations.ai"
+SCENE_INSTRUCTION = (
+    "Describe one simple, concrete, photographic scene in at most 20 words "
+    "that illustrates this Persian quote. Reply with the scene only, no introduction. Quote: "
+)
+
+
+def describe_scene(quote):
+    """معنای جمله را به یک صحنه عکاسی انگلیسی کوتاه تبدیل می‌کند."""
+    url = f"{TEXT_URL}/{urllib.parse.quote(SCENE_INSTRUCTION + quote)}"
+    for attempt in range(1, 3):
+        try:
+            response = requests.get(url, timeout=45)
+            text = " ".join((response.text or "").split())
+            lowered = text.lower()
+            if response.status_code != 200 or "45 seconds" in lowered or "limit reached" in lowered:
+                print(f"⚠️ متن‌ساز (تلاش {attempt}): محدودیت سرویس")
+                time.sleep(46)
+                continue
+            if 15 <= len(text) <= 220 and "http" not in lowered:
+                return text
+            print(f"⚠️ متن‌ساز پاسخ نامعتبر: {text[:80]}")
+        except Exception as exc:
+            print(f"⚠️ خطای متن‌ساز: {exc}")
+        time.sleep(10)
+    return None
+
+
 def score_scene(quote, keywords):
     return sum(quote.count(k) for k in keywords)
 
 
 def build_image_prompt(quote, extra=""):
-    """از کلیدواژه‌های جمله، صحنه‌های مرتبط می‌سازد و دو صحنه برتر را ترکیب می‌کند."""
-    ranked = sorted(
-        ((score_scene(quote, kws), index) for index, (kws, _) in enumerate(SCENES)),
-        reverse=True,
-    )
-    parts = [SCENES[index][1] for score, index in ranked[:2] if score > 0]
-    if not parts:
-        parts = [random.choice(DEFAULT_SCENES)]
-    if extra:
-        parts.insert(0, extra)
+    """اول معنی جمله به صحنه تبدیل می‌شود؛ اگر نشد، از کلیدواژه‌ها."""
+    scene = describe_scene(quote)
+    if scene:
+        print(f"📝 صحنه از معنی جمله: {scene}")
+        parts = [scene]
+        if extra:
+            parts.insert(0, extra)
+    else:
+        print("↩️ صحنه از کلیدواژه‌ها ساخته می‌شود.")
+        ranked = sorted(
+            ((score_scene(quote, kws), index) for index, (kws, _) in enumerate(SCENES)),
+            reverse=True,
+        )
+        parts = [SCENES[index][1] for score, index in ranked[:2] if score > 0]
+        if not parts:
+            parts = [random.choice(DEFAULT_SCENES)]
+        if extra:
+            parts.insert(0, extra)
     return ", ".join(parts) + ", " + STYLE
 
 
