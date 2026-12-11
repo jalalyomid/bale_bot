@@ -1,47 +1,83 @@
 import os
+import urllib.parse
+import feedparser
 import requests
 
-# خواندن توکن و آیدی از Secrets
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHANNEL_ID = os.environ.get("CHANNEL_ID")
 
-def send_direct_message():
-    print("--- شروع بررسی ---")
+def get_latest_news():
+    # دریافت آخرین خبر از فید RSS سایت زومیت
+    feed_url = "https://www.zoomit.ir/feed/"
+    feed = feedparser.parse(feed_url)
     
-    if not BOT_TOKEN or not CHANNEL_ID:
-        print("❌ خطا: متغیرها خالی هستند!")
-        return
+    if not feed.entries:
+        return None, None
+        
+    latest = feed.entries[0]
+    # حذف تگ‌های HTML از عنوان خبر (اگر وجود داشته باشد)
+    import re
+    clean_title = re.sub('<[^<]+>', '', latest.title)
+    return clean_title, latest.link
 
-    # پاک کردن فاصله‌های احتمالی اضافی از ابتدا و انتهای توکن
+def build_image_url(title):
+    # ساخت پرامپت برای هوش مصنوعی و انکود کردن آن برای URL
+    prompt = f"A high-quality, modern, and relevant illustration for a news article titled: '{title}'. Style: digital art, clean, vibrant."
+    encoded_prompt = urllib.parse.quote(prompt)
+    # استفاده از سرویس رایگان Pollinations
+    return f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=512&nologo=true"
+
+def send_to_bale(image_url, text):
     bot_token = BOT_TOKEN.strip()
     channel_id = CHANNEL_ID.strip()
-
-    print(f"طول توکن: {len(bot_token)}") # اگر در گیت‌هاب فاصله افتاده باشد، طول بیشتر می‌شود
-
-    # آدرس مستقیم API بله برای ارسال پیام
-    url = f"https://tapi.bale.ai/bot{bot_token}/sendMessage"
     
-    # داده‌هایی که قرار است ارسال شوند
-    payload = {
-        "chat_id": channel_id,
-        "text": "🤖 این پیام تستِ مستقیم است. اگر این را می‌بینید، یعنی مشکل از کتابخانه بود و حالا حل شده است!"
-    }
-
-    print("در حال ارسال درخواست به بله...")
-    response = requests.post(url, json=payload)
-
-    # بررسی نتیجه
-    if response.status_code == 200:
-        print("🎉 عالی! پیام با موفقیت ارسال شد.")
-        print(f"پاسخ بله: {response.text}")
-    else:
-        print(f"❌ خطای بله! کد وضعیت: {response.status_code}")
-        print(f"متن خطا: {response.text}")
+    # اگر عکس ساخته شد، با sendPhoto می‌فرستیم
+    if image_url:
+        url = f"https://tapi.bale.ai/bot{bot_token}/sendPhoto"
+        payload = {
+            "chat_id": channel_id,
+            "photo": image_url,
+            "caption": text
+        }
+        response = requests.post(url, json=payload)
         
-        if response.status_code == 401:
-            print("\n👉 هنوز خطای 401 است! یعنی توکنی که در گیت‌هاب ذخیره کردید با توکنی که در مرورگر تست کردید فرق دارد. لطفاً دوباره در Secrets آپدیت کنید.")
-        elif response.status_code == 400:
-            print("\n👉 خطای 400 یعنی آیدی کانال اشتباه است یا ربات در کانال ادمین نیست.")
+        # اگر ارسال عکس خطا داد، با sendMessage فقط متن را می‌فرستیم
+        if response.status_code != 200:
+            print(f"⚠️ خطا در ارسال عکس ({response.status_code}). تلاش برای ارسال فقط متن...")
+            image_url = None # برای مرحله بعد
+            
+    # اگر عکسی وجود نداشت یا ارسال عکس شکست خورد، فقط متن می‌فرستیم
+    if not image_url:
+        url = f"https://tapi.bale.ai/bot{bot_token}/sendMessage"
+        payload = {
+            "chat_id": channel_id,
+            "text": text
+        }
+        response = requests.post(url, json=payload)
+        
+        if response.status_code == 200:
+            print("✅ متن بدون عکس با موفقیت ارسال شد.")
+        else:
+            print(f"❌ خطای بله در ارسال متن: {response.text}")
+
+def main():
+    print("--- شروع اجرای ربات ---")
+    
+    title, link = get_latest_news()
+    
+    if not title:
+        print("❌ دریافت خبر با خطا مواجه شد یا خبری یافت نشد.")
+        return
+        
+    print(f"📰 خبر دریافت شد: {title[:40]}...")
+    
+    text = f"📰 <b>{title}</b>\n\n🔗 <a href='{link}'>ادامه مطلب</a>"
+    print("🎨 در حال ساخت تصویر با هوش مصنوعی...")
+    
+    image_url = build_image_url(title)
+    
+    print("🚀 در حال ارسال به کانال بله...")
+    send_to_bale(image_url, text)
 
 if __name__ == "__main__":
-    send_direct_message()
+    main()
