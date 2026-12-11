@@ -1,3 +1,2 @@
-iran-news-mcp
-balenova
 requests
+feedparser
