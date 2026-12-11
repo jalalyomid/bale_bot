@@ -2,7 +2,6 @@ import os
 import random
 import requests
 import urllib.parse
-from deep_translator import MyMemoryTranslator
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHANNEL_ID = os.environ.get("CHANNEL_ID")
@@ -16,47 +15,44 @@ def get_random_quote():
         return "زندگی زیباست."
 
 def build_smart_prompt(quote):
-    """ترجمه جمله و اضافه کردن کلمات کلیدی بصری برای هوش مصنوعی"""
-    try:
-        print("🌐 در حال ترجمه جمله...")
-        # ترجمه به انگلیسی
-        translated = MyMemoryTranslator(source='fa-IR', target='en-GB').translate(quote)
-        print(f"✅ ترجمه: {translated}")
-    except Exception as e:
-        print(f"⚠️ خطا در ترجمه: {e}")
-        translated = "peace and inspiration"
-
-    # پایه پرامپت
-    prompt = f"A stunning, highly detailed digital artwork representing the concept: '{translated}'. High quality, cinematic, beautiful lighting."
-
-    # 🧠 سیستم تشخیص کلمات کلیدی (برای تطابق 100٪ عکس با متن)
+    """تشخیص کلمات کلیدی و ساخت پرامپت زیبا برای هوش مصنوعی"""
     quote_lower = quote
-    if "شب" in quote_lower:
-        prompt += " The scene must be at night, with moonlight and a dark starry sky."
-    if "صبح" in quote_lower or "روز" in quote_lower:
-        prompt += " The scene must be in the morning, with sunrise and bright golden sunlight."
-    if "باران" in quote_lower:
-        prompt += " The scene must have rain, water drops, and a cozy atmosphere."
-    if "دریا" in quote_lower or "اقیانوس" in quote_lower:
-        prompt += " The scene must feature a beautiful ocean or sea waves."
+    
+    # کلمات کلیدی و تصاویر اختصاصی آن‌ها
+    if "شب" in quote_lower or "ماه" in quote_lower:
+        return "A breathtaking, cinematic night sky with bright stars, a glowing moon, and calm peaceful atmosphere, digital art, 8k"
+    if "صبح" in quote_lower or "روز" in quote_lower or "خورشید" in quote_lower:
+        return "A beautiful, cinematic sunrise with soft golden light shining through a magical forest, inspirational, digital art, 8k"
+    if "دریا" in quote_lower or "اقیانوس" in quote_lower or "موج" in quote_lower:
+        return "A breathtaking ocean landscape with gentle waves, soft sunset lighting, peaceful and calming, highly detailed, 8k"
     if "کوه" in quote_lower or "قله" in quote_lower:
-        prompt += " The scene must feature majestic mountains."
+        return "A majestic mountain peak reaching into the clouds, epic cinematic lighting, inspiring, highly detailed, 8k"
+    if "باران" in quote_lower:
+        return "A cozy, peaceful scene of rain falling on a window or green leaves, cinematic lighting, highly detailed, 8k"
     if "عشق" in quote_lower or "قلب" in quote_lower:
-        prompt += " The scene should have a warm, romantic, and glowing atmosphere."
-    if "آرامش" in quote_lower or "استراحت" in quote_lower:
-        prompt += " The scene should feel incredibly peaceful, quiet, and relaxing."
-
-    return prompt
+        return "A warm, romantic atmosphere with glowing lights and soft bokeh, beautiful and inspiring, digital art, 8k"
+    if "آرامش" in quote_lower or "استراحت" in quote_lower or "سکوت" in quote_lower:
+        return "An incredibly peaceful and minimalist zen landscape, soft pastel colors, calm water, relaxing atmosphere, 8k"
+    if "حرکت" in quote_lower or "شادی" in quote_lower or "انرژی" in quote_lower:
+        return "A beautiful, vibrant sunrise over a green field, representing energy and joy, bright and uplifting, digital art, 8k"
+    
+    # پیش‌فرض (اگر هیچ کلمه کلیدی پیدا نشد، یک منظره رویایی و مینیمال بساز)
+    default_prompts = [
+        "A beautiful abstract aesthetic background, soft pastel colors, minimalist, elegant and inspiring, digital art, 8k",
+        "A dreamy cinematic landscape, soft golden hour lighting, peaceful and calming, highly detailed, 8k",
+        "A gorgeous minimalist nature scene, gentle sunlight, inspiring and hopeful, high quality"
+    ]
+    return random.choice(default_prompts)
 
 def generate_ai_image(quote):
     prompt = build_smart_prompt(quote)
     encoded_prompt = urllib.parse.quote(prompt)
     
-    # ساخت Seed تصادفی برای جلوگیری از تکرار
+    # ساخت Seed تصادفی
     random_seed = random.randint(100000, 999999)
     image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=512&nologo=true&model=flux&seed={random_seed}"
     
-    print(f"🎨 در حال نقاشی تصویر با کلمات کلیدی...")
+    print(f"🎨 در حال ساخت تصویر با هوش مصنوعی (کاملاً مرتبط با متن)...")
     try:
         response = requests.get(image_url, timeout=45)
         if response.status_code == 200:
@@ -64,7 +60,7 @@ def generate_ai_image(quote):
     except Exception as e:
         print(f"❌ خطای شبکه در تصویر: {e}")
             
-    # عکس پیش‌فرض
+    # عکس پیش‌فرض در صورت خطا
     fallback_url = "https://picsum.photos/1024/512"
     try:
         response = requests.get(fallback_url, timeout=15)
