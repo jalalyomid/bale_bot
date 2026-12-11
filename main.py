@@ -1,118 +1,335 @@
+#!/usr/bin/env python3
+"""ربات پست خودکار کانال بله: جمله انگیزشی، تصویر هوش مصنوعی، پست صبحگاهی با تقویم."""
+
+import datetime
+import json
 import os
 import random
-import requests
+import sys
+import time
 import urllib.parse
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHANNEL_ID = os.environ.get("CHANNEL_ID")
+import requests
 
-def get_random_quote():
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+QUOTES_FILE = os.path.join(BASE_DIR, "quotes.txt")
+OCCASIONS_FILE = os.path.join(BASE_DIR, "occasions.json")
+
+BOT_TOKEN = (os.environ.get("BOT_TOKEN") or "").strip()
+CHANNEL_ID = (os.environ.get("CHANNEL_ID") or "").strip()
+CHANNEL_TAG = (os.environ.get("CHANNEL_TAG") or "@NewsBig").strip()
+
+IMAGE_WIDTH = 1024
+IMAGE_HEIGHT = 512
+CAPTION_LIMIT = 1024
+TEHRAN_TZ = datetime.timezone(datetime.timedelta(hours=3, minutes=30))
+MORNING_HOUR_IRAN = 6
+
+FOOTER = (
+    "\n\n──────────────────\n"
+    "   ✨ **به ما بپیوندید** ✨\n"
+    "🚀 هر روز پر از انرژی و انگیزه\n"
+    "👇 عضویت در کانال ما 👇\n"
+    f"💎 **{CHANNEL_TAG}** 💎\n"
+    "──────────────────"
+)
+
+# هر صحنه: کلیدواژه‌های فارسی و توضیح انگلیسی تصویر
+SCENES = [
+    (("دوچرخه",), "a person riding a bicycle on an empty mountain road at sunrise, balance and motion"),
+    (("شب", "ماه", "ستاره"), "a calm starry night sky with a bright full moon over a quiet landscape"),
+    (("صبح", "طلوع", "خورشید", "سپیده"), "a golden sunrise over soft green hills, warm hopeful morning light"),
+    (("دریا", "اقیانوس", "موج", "ساحل"), "gentle ocean waves on a beach at sunset, wide calm horizon"),
+    (("کوه", "قله", "صعود"), "a hiker reaching a high mountain peak above the clouds at dawn"),
+    (("باران",), "rain drops on green leaves and a window, cozy soft light"),
+    (("برف", "زمستان"), "fresh snow on pine trees in a quiet forest, soft winter light"),
+    (("عشق", "قلب", "دل"), "two warm cups of tea on a wooden table with soft bokeh lights, warm feeling of love"),
+    (("آرامش", "سکوت", "استراحت"), "a minimal zen garden with still water and soft pastel light, deep calm"),
+    (("شادی", "لبخند", "خنده", "شوق"), "children laughing in a green field in sunlight, pure joy"),
+    (("کتاب", "خواندن", "مطالعه"), "an open book on a wooden desk with warm lamp light and a cup of tea"),
+    (("راه", "سفر", "مسیر", "قدم"), "a long winding path through green hills toward the horizon, sense of journey"),
+    (("درخت", "گل", "بهار", "طبیعت"), "a blooming spring garden with soft morning light and green leaves"),
+    (("پرنده", "پرواز", "آسمان", "بال"), "birds flying free in a wide bright sky above open fields"),
+    (("شمع", "چراغ", "نور", "روشنایی"), "a single candle glowing in a dark peaceful room, warm light against darkness"),
+    (("دوست", "رفیق", "همراه"), "two friends walking together on a country road at golden hour"),
+    (("خانواده", "مادر", "پدر", "فرزند", "کودک"), "a warm family moment at home in soft evening light, togetherness"),
+    (("مهربان", "محبت", "بخشش", "کمک", "دست"), "hands giving a small green plant to another person, gentle warm light"),
+    (("امید", "رؤیا", "رویا", "آرزو"), "a person standing on a cliff watching a bright sunrise, hope and big dreams"),
+    (("دعا", "نماز", "خدا", "شکر"), "a peaceful mosque silhouette at sunrise with soft golden light"),
+    (("ورزش", "دویدن", "پیاده", "تمرین", "بدن"), "a runner on a park path in early morning light, energy and health"),
+    (("کار", "تلاش", "کوشش", "زحمت"), "a craftsman working with focus in a warm workshop, hands and tools"),
+    (("شکست", "زمین", "سختی", "سخت"), "a climber getting back up on a rocky slope, determination"),
+    (("موفقیت", "پیروزی", "برنده", "افتخار"), "a person standing with raised arms on a summit at sunrise, victory"),
+    (("زمان", "ساعت", "وقت"), "an old clock and an hourglass on a wooden table, warm light"),
+    (("پول", "سرمایه", "خرج"), "a small plant growing from a jar of coins, growth and savings"),
+    (("شهر", "خانه", "پنجره"), "a cozy city window with warm light at dusk, calm street below"),
+    (("موسیقی", "آهنگ"), "a guitar resting by a window with soft afternoon light"),
+]
+
+DEFAULT_SCENES = [
+    "a dreamy wide landscape at golden hour, soft light, peaceful and inspiring",
+    "a calm minimal nature scene with warm sunlight, hopeful mood",
+    "a beautiful abstract background with soft pastel colors, elegant and calm",
+]
+
+STYLE = "photorealistic, cinematic lighting, highly detailed, 4k, no text, no watermark"
+
+FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+WEEKDAYS_FA = ["شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه"]
+SHAMSI_MONTHS = [
+    "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+    "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
+]
+HIJRI_MONTHS = [
+    "محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی",
+    "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه",
+]
+GREGORIAN_MONTHS = [
+    "ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن",
+    "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر",
+]
+
+
+def to_fa(value):
+    return str(value).translate(FA_DIGITS)
+
+
+def now_tehran():
+    return datetime.datetime.now(TEHRAN_TZ)
+
+
+def load_quotes():
     try:
-        with open("quotes.txt", "r", encoding="utf-8") as f:
-            lines = [line.strip() for line in f.readlines() if line.strip()]
-            return random.choice(lines) if lines else "هر روز یک شروع تازه است."
+        with open(QUOTES_FILE, "r", encoding="utf-8") as f:
+            lines = [line.strip() for line in f if line.strip()]
     except FileNotFoundError:
-        return "زندگی زیباست."
+        lines = []
+    return lines or ["هر روز یک شروع تازه است."]
 
-def build_smart_prompt(quote):
-    """تشخیص کلمات کلیدی و ساخت پرامپت زیبا برای هوش مصنوعی"""
-    quote_lower = quote
-    
-    # کلمات کلیدی و تصاویر اختصاصی آن‌ها
-    if "شب" in quote_lower or "ماه" in quote_lower:
-        return "A breathtaking, cinematic night sky with bright stars, a glowing moon, and calm peaceful atmosphere, digital art, 8k"
-    if "صبح" in quote_lower or "روز" in quote_lower or "خورشید" in quote_lower:
-        return "A beautiful, cinematic sunrise with soft golden light shining through a magical forest, inspirational, digital art, 8k"
-    if "دریا" in quote_lower or "اقیانوس" in quote_lower or "موج" in quote_lower:
-        return "A breathtaking ocean landscape with gentle waves, soft sunset lighting, peaceful and calming, highly detailed, 8k"
-    if "کوه" in quote_lower or "قله" in quote_lower:
-        return "A majestic mountain peak reaching into the clouds, epic cinematic lighting, inspiring, highly detailed, 8k"
-    if "باران" in quote_lower:
-        return "A cozy, peaceful scene of rain falling on a window or green leaves, cinematic lighting, highly detailed, 8k"
-    if "عشق" in quote_lower or "قلب" in quote_lower:
-        return "A warm, romantic atmosphere with glowing lights and soft bokeh, beautiful and inspiring, digital art, 8k"
-    if "آرامش" in quote_lower or "استراحت" in quote_lower or "سکوت" in quote_lower:
-        return "An incredibly peaceful and minimalist zen landscape, soft pastel colors, calm water, relaxing atmosphere, 8k"
-    if "حرکت" in quote_lower or "شادی" in quote_lower or "انرژی" in quote_lower:
-        return "A beautiful, vibrant sunrise over a green field, representing energy and joy, bright and uplifting, digital art, 8k"
-    
-    # پیش‌فرض (اگر هیچ کلمه کلیدی پیدا نشد، یک منظره رویایی و مینیمال بساز)
-    default_prompts = [
-        "A beautiful abstract aesthetic background, soft pastel colors, minimalist, elegant and inspiring, digital art, 8k",
-        "A dreamy cinematic landscape, soft golden hour lighting, peaceful and calming, highly detailed, 8k",
-        "A gorgeous minimalist nature scene, gentle sunlight, inspiring and hopeful, high quality"
-    ]
-    return random.choice(default_prompts)
 
-def generate_ai_image(quote):
-    prompt = build_smart_prompt(quote)
-    encoded_prompt = urllib.parse.quote(prompt)
-    
-    # ساخت Seed تصادفی
-    random_seed = random.randint(100000, 999999)
-    image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=512&nologo=true&model=flux&seed={random_seed}"
-    
-    print(f"🎨 در حال ساخت تصویر با هوش مصنوعی (کاملاً مرتبط با متن)...")
-    try:
-        response = requests.get(image_url, timeout=45)
-        if response.status_code == 200:
-            return response.content
-    except Exception as e:
-        print(f"❌ خطای شبکه در تصویر: {e}")
-            
-    # عکس پیش‌فرض در صورت خطا
-    fallback_url = "https://picsum.photos/1024/512"
-    try:
-        response = requests.get(fallback_url, timeout=15)
-        if response.status_code == 200:
-            return response.content
-    except:
-        pass
+def get_random_quote(quotes, keywords=None):
+    if keywords:
+        picked = [q for q in quotes if any(k in q for k in keywords)]
+        if picked:
+            return random.choice(picked)
+    return random.choice(quotes)
+
+
+def score_scene(quote, keywords):
+    return sum(quote.count(k) for k in keywords)
+
+
+def build_image_prompt(quote, extra=""):
+    """از کلیدواژه‌های جمله، صحنه‌های مرتبط می‌سازد و دو صحنه برتر را ترکیب می‌کند."""
+    ranked = sorted(
+        ((score_scene(quote, kws), index) for index, (kws, _) in enumerate(SCENES)),
+        reverse=True,
+    )
+    parts = [SCENES[index][1] for score, index in ranked[:2] if score > 0]
+    if not parts:
+        parts = [random.choice(DEFAULT_SCENES)]
+    if extra:
+        parts.insert(0, extra)
+    return ", ".join(parts) + ", " + STYLE
+
+
+def fetch_image(prompt, retries=3):
+    encoded = urllib.parse.quote(prompt)
+    for attempt in range(1, retries + 1):
+        seed = random.randint(100000, 999999)
+        # سرویس رایگان Pollinations فقط بدون پارامتر مدل پاسخ می‌دهد.
+        url = (
+            f"https://image.pollinations.ai/prompt/{encoded}"
+            f"?width={IMAGE_WIDTH}&height={IMAGE_HEIGHT}&nologo=true&seed={seed}"
+        )
+        try:
+            response = requests.get(url, timeout=120)
+            if response.status_code == 200 and len(response.content) > 5000:
+                return response.content
+            print(f"⚠️ تصویر (تلاش {attempt}): کد {response.status_code}")
+        except Exception as exc:
+            print(f"⚠️ خطای شبکه تصویر (تلاش {attempt}): {exc}")
+        time.sleep(8 * attempt)
     return None
 
-def send_to_bale(image_bytes, quote):
-    bot_token = BOT_TOKEN.strip()
-    channel_id = CHANNEL_ID.strip()
-    
-    footer = (
-        "\n\n"
-        "──────────────────\n"
-        "   ✨ **به ما بپیوندید** ✨\n"
-        "🚀 هر روز پر از انرژی و انگیزه\n"
-        "👇 عضویت در کانال ما 👇\n"
-        "💎 **@NewsBig** 💎\n"
-        "──────────────────"
-    )
-    
-    text = f"🌱 **{quote}**{footer}"
-    
-    if image_bytes:
-        print("🚀 در حال ارسال به بله...")
-        url = f"https://tapi.bale.ai/bot{bot_token}/sendPhoto"
-        files = {'photo': ('image.jpg', image_bytes)}
-        data = {'chat_id': channel_id, 'caption': text, 'parse_mode': 'Markdown'}
-        
-        response = requests.post(url, data=data, files=files)
-        
-        if response.status_code == 200:
-            print("🎉 پست با موفقیت ارسال شد.")
-        else:
-            print(f"❌ خطای بله: {response.text}")
-            send_text_only(bot_token, channel_id, f"🌱 {quote}\n\n@NewsBig")
-    else:
-        send_text_only(bot_token, channel_id, text)
 
-def send_text_only(bot_token, channel_id, text):
-    url = f"https://tapi.bale.ai/bot{bot_token}/sendMessage"
-    payload = {"chat_id": channel_id, "text": text, "parse_mode": "Markdown"}
-    response = requests.post(url, json=payload)
-    if response.status_code != 200:
-        payload.pop("parse_mode", None)
-        requests.post(url, json=payload)
+def load_occasions():
+    try:
+        with open(OCCASIONS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def date_parts(dt):
+    """تاریخ شمسی، قمری و میلادی را برمی‌گرداند."""
+    shamsi = hijri = None
+    try:
+        import jdatetime
+
+        j = jdatetime.date.fromgregorian(date=dt.date())
+        shamsi = {
+            "weekday": WEEKDAYS_FA[j.weekday()],
+            "day": j.day,
+            "month": SHAMSI_MONTHS[j.month - 1],
+            "year": j.year,
+            "key": f"{j.month:02d}-{j.day:02d}",
+        }
+    except Exception as exc:
+        print(f"⚠️ خطای تاریخ شمسی: {exc}")
+
+    try:
+        from hijridate import Gregorian as HijriGregorian
+
+        h = HijriGregorian(dt.year, dt.month, dt.day).to_hijri()
+        hijri = {
+            "day": h.day,
+            "month": HIJRI_MONTHS[h.month - 1],
+            "year": h.year,
+            "key": f"{h.month:02d}-{h.day:02d}",
+        }
+    except Exception as exc:
+        print(f"⚠️ خطای تاریخ قمری: {exc}")
+
+    gregorian = {
+        "day": dt.day,
+        "month": GREGORIAN_MONTHS[dt.month - 1],
+        "year": dt.year,
+    }
+    return shamsi, hijri, gregorian
+
+
+def build_morning_text(quote, dt):
+    shamsi, hijri, gregorian = date_parts(dt)
+    occasions = load_occasions()
+    found = []
+
+    lines = ["☀️ **صبح بخیر**", ""]
+    if shamsi:
+        lines.append(
+            f"📅 {shamsi['weekday']} {to_fa(shamsi['day'])} "
+            f"{shamsi['month']} {to_fa(shamsi['year'])}"
+        )
+        name = occasions.get("shamsi", {}).get(shamsi["key"])
+        if name:
+            found.append(name)
+    if hijri:
+        lines.append(
+            f"🌙 {to_fa(hijri['day'])} {hijri['month']} {to_fa(hijri['year'])}"
+        )
+        name = occasions.get("hijri", {}).get(hijri["key"])
+        if name:
+            found.append(name)
+    lines.append(
+        f"🗓 {to_fa(gregorian['day'])} {gregorian['month']} {to_fa(gregorian['year'])}"
+    )
+
+    if found:
+        lines += ["", "✨ **مناسبت امروز:**"] + [f"• {item}" for item in found]
+
+    lines += ["", f"🌱 «{quote}»"]
+    return "\n".join(lines)
+
+
+def build_hourly_text(quote):
+    return f"🌱 **{quote}**"
+
+
+def trim_caption(caption):
+    text = caption + FOOTER
+    if len(text) <= CAPTION_LIMIT:
+        return text
+    room = CAPTION_LIMIT - len(FOOTER) - 3
+    return caption[:room] + "..." + FOOTER
+
+
+def api_call(method, payload=None, files=None, attempts=3):
+    url = f"https://tapi.bale.ai/bot{BOT_TOKEN}/{method}"
+    for attempt in range(1, attempts + 1):
+        try:
+            if files:
+                response = requests.post(url, data=payload, files=files, timeout=60)
+            else:
+                response = requests.post(url, json=payload, timeout=60)
+            if response.status_code == 200:
+                try:
+                    result = response.json()
+                except ValueError:
+                    result = {}
+                if result.get("ok"):
+                    return True
+                print(f"⚠️ بله {method}: {result.get('description', response.text[:200])}")
+                continue
+            print(f"⚠️ بله {method}: کد {response.status_code} - {response.text[:200]}")
+        except Exception as exc:
+            print(f"⚠️ خطای شبکه بله: {exc}")
+        time.sleep(5)
+    return False
+
+
+def send_text(text):
+    if api_call("sendMessage", {"chat_id": CHANNEL_ID, "text": text, "parse_mode": "Markdown"}):
+        return True
+    return api_call("sendMessage", {"chat_id": CHANNEL_ID, "text": text})
+
+
+def send_photo(image_bytes, caption):
+    if not image_bytes:
+        return send_text(caption)
+    files = {"photo": ("image.jpg", image_bytes)}
+    data = {"chat_id": CHANNEL_ID, "caption": caption, "parse_mode": "Markdown"}
+    if api_call("sendPhoto", data, files=files):
+        return True
+    return send_text(caption)
+
+
+def main():
+    args = [a.lower() for a in sys.argv[1:]]
+    dry_run = "dry" in args
+
+    if not dry_run and (not BOT_TOKEN or not CHANNEL_ID):
+        print("❌ BOT_TOKEN یا CHANNEL_ID تنظیم نشده است.")
+        return 1
+    mode = next((a for a in args if a in ("hourly", "morning", "auto")), "auto")
+    dt = now_tehran()
+
+    if mode == "auto":
+        mode = "morning" if dt.hour == MORNING_HOUR_IRAN else "hourly"
+
+    quotes = load_quotes()
+    print(f"🕒 {dt:%Y-%m-%d %H:%M} تهران | حالت: {mode} | جمله‌ها: {len(quotes)}")
+
+    if mode == "morning":
+        quote = get_random_quote(quotes, ["امید", "صبح", "روز", "آرزو", "خورشید", "شروع"])
+        caption = trim_caption(build_morning_text(quote, dt))
+        prompt = build_image_prompt(
+            quote, extra="a peaceful city at sunrise, warm golden morning light, fresh new day"
+        )
+    else:
+        quote = get_random_quote(quotes)
+        caption = trim_caption(build_hourly_text(quote))
+        prompt = build_image_prompt(quote)
+
+    print(f"💬 جمله: {quote}")
+    print(f"🎨 پرامپت: {prompt}")
+    image_bytes = fetch_image(prompt)
+    print("🖼 تصویر ساخته شد." if image_bytes else "⚠️ تصویر ساخته نشد؛ فقط متن فرستاده می‌شود.")
+
+    if dry_run:
+        if image_bytes:
+            with open(os.path.join(BASE_DIR, "sample.jpg"), "wb") as f:
+                f.write(image_bytes)
+        print("--- متن پیام ---")
+        print(caption)
+        print("--- پایان ---")
+        return 0
+
+    if send_photo(image_bytes, caption):
+        print("🎉 پست ارسال شد.")
+        return 0
+    print("❌ ارسال نشد.")
+    return 1
+
 
 if __name__ == "__main__":
-    print("--- شروع اجرای ربات ---")
-    quote = get_random_quote()
-    print(f"💬 جمله: {quote}")
-    image_bytes = generate_ai_image(quote)
-    send_to_bale(image_bytes, quote)
+    sys.exit(main())
