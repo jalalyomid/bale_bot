@@ -2,7 +2,7 @@ import os
 import random
 import requests
 import urllib.parse
-from deep_translator import GoogleTranslator
+from deep_translator import MyMemoryTranslator
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHANNEL_ID = os.environ.get("CHANNEL_ID")
@@ -18,38 +18,50 @@ def get_random_quote():
         return "زندگی زیباست."
 
 def generate_ai_image(quote):
-    # ۱. ترجمه جمله فارسی به انگلیسی برای هوش مصنوعی
+    # ۱. ترجمه با سرویس MyMemory (مقاوم‌تر در برابر بلاک شدن)
+    translated_text = quote # پیش‌فرض: خود فارسی
     try:
-        print("🌐 در حال ترجمه جمله برای هوش مصنوعی...")
-        translated_text = GoogleTranslator(source='fa', target='en').translate(quote)
+        print("🌐 در حال ترجمه جمله با MyMemory...")
+        translated_text = MyMemoryTranslator(source='fa-IR', target='en-GB').translate(quote)
+        print(f"✅ ترجمه شد: {translated_text}")
     except Exception as e:
-        print(f"⚠️ خطا در ترجمه: {e}")
-        translated_text = "inspiration and hope" # اگر ترجمه نشد، یک کلمه پیش‌فرض
+        print(f"⚠️ خطا در ترجمه (از متن فارسی استفاده می‌کنیم): {e}")
 
-    # ۲. ساخت پرامپت (دستور) بر اساس مفهوم جمله
+    # ۲. ساخت پرامپت
     prompt = f"A beautiful, cinematic, inspiring illustration representing the concept of: '{translated_text}'. High quality, vibrant colors, emotional, digital art."
     encoded_prompt = urllib.parse.quote(prompt)
     
-    # ۳. اضافه کردن Seed تصادفی برای جلوگیری از تکراری شدن عکس‌ها
+    # مدل turbo بسیار سریع‌تر است و در گیت‌هاب تایم‌اوت نمی‌شود
     random_seed = random.randint(1, 999999)
-    image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=512&nologo=true&model=flux&seed={random_seed}"
+    image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=512&nologo=true&model=turbo&seed={random_seed}"
     
-    print(f"🎨 در حال ساخت تصویر برای مفهوم: {translated_text[:30]}...")
+    print(f"🎨 در حال ساخت تصویر با هوش مصنوعی...")
+    
     try:
-        # دانلود عکس
-        response = requests.get(image_url, timeout=40)
+        # تلاش برای دریافت عکس از هوش مصنوعی
+        response = requests.get(image_url, timeout=30)
+        if response.status_code == 200:
+            print(f"✅ تصویر با موفقیت ساخته و دانلود شد.")
+            return response.content
+    except Exception as e:
+        print(f"❌ خطای شبکه در ساخت عکس: {e}")
+            
+    # ۳. اگر هوش مصنوعی خطا داد، یک عکس زیبای پیش‌فرض دانلود می‌کنیم تا پست بدون عکس نماند
+    print("⚠️ هوش مصنوعی نتوانست عکس بسازد. دانلود عکس پیش‌فرض طبیعت...")
+    fallback_url = "https://images.unsplash.com/photo-1499209974431-9dddcece7f88?w=1024&h=512&fit=crop"
+    try:
+        response = requests.get(fallback_url, timeout=15)
         if response.status_code == 200:
             return response.content
-        return None
-    except Exception as e:
-        print(f"❌ خطای شبکه در تصویر: {e}")
-        return None
+    except:
+        pass
+        
+    return None
 
 def send_to_bale(image_bytes, quote):
     bot_token = BOT_TOKEN.strip()
     channel_id = CHANNEL_ID.strip()
     
-    # ✨ طراحی متن پایانی (Footer)
     footer = (
         "\n\n"
         "╭──────────────────╮\n"
