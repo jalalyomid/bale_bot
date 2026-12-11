@@ -2,6 +2,7 @@ import os
 import random
 import requests
 import urllib.parse
+from deep_translator import MyMemoryTranslator
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHANNEL_ID = os.environ.get("CHANNEL_ID")
@@ -14,43 +15,48 @@ def get_random_quote():
     except FileNotFoundError:
         return "زندگی زیباست."
 
-def get_visual_prompt_via_ai(quote):
-    """استفاده از هوش مصنوعی متنی برای درک جمله و نوشتن دستور عکس"""
-    print("🧠 در حال تحلیل مفهوم جمله توسط هوش مصنوعی...")
-    
-    # به هوش مصنوعی می‌گوییم چه کار کند
-    system_prompt = (
-        "You are an expert AI art director. Translate the following Persian quote to English. "
-        "Then, write a short, highly descriptive visual scene for an image generator that represents the deep emotional meaning of the quote. "
-        "Focus on concrete visual elements (objects, lighting, actions). Do NOT include any text in the image. "
-        f"Quote: {quote}"
-    )
-    
-    encoded_prompt = urllib.parse.quote(system_prompt)
-    # استفاده از مدل متنی رایگان Pollinations
-    text_ai_url = f"https://text.pollinations.ai/{encoded_prompt}?model=mistral"
-    
+def build_smart_prompt(quote):
+    """ترجمه جمله و اضافه کردن کلمات کلیدی بصری برای هوش مصنوعی"""
     try:
-        response = requests.get(text_ai_url, timeout=20)
-        if response.status_code == 200:
-            visual_prompt = response.text.strip()
-            print(f"✅ هوش مصنوعی این صحنه را پیشنهاد داد: {visual_prompt[:100]}...")
-            return visual_prompt
+        print("🌐 در حال ترجمه جمله...")
+        # ترجمه به انگلیسی
+        translated = MyMemoryTranslator(source='fa-IR', target='en-GB').translate(quote)
+        print(f"✅ ترجمه: {translated}")
     except Exception as e:
-        print(f"⚠️ خطا در هوش مصنوعی متنی: {e}")
-        
-    return "A beautiful, inspiring, cinematic landscape representing hope and peace"
+        print(f"⚠️ خطا در ترجمه: {e}")
+        translated = "peace and inspiration"
+
+    # پایه پرامپت
+    prompt = f"A stunning, highly detailed digital artwork representing the concept: '{translated}'. High quality, cinematic, beautiful lighting."
+
+    # 🧠 سیستم تشخیص کلمات کلیدی (برای تطابق 100٪ عکس با متن)
+    quote_lower = quote
+    if "شب" in quote_lower:
+        prompt += " The scene must be at night, with moonlight and a dark starry sky."
+    if "صبح" in quote_lower or "روز" in quote_lower:
+        prompt += " The scene must be in the morning, with sunrise and bright golden sunlight."
+    if "باران" in quote_lower:
+        prompt += " The scene must have rain, water drops, and a cozy atmosphere."
+    if "دریا" in quote_lower or "اقیانوس" in quote_lower:
+        prompt += " The scene must feature a beautiful ocean or sea waves."
+    if "کوه" in quote_lower or "قله" in quote_lower:
+        prompt += " The scene must feature majestic mountains."
+    if "عشق" in quote_lower or "قلب" in quote_lower:
+        prompt += " The scene should have a warm, romantic, and glowing atmosphere."
+    if "آرامش" in quote_lower or "استراحت" in quote_lower:
+        prompt += " The scene should feel incredibly peaceful, quiet, and relaxing."
+
+    return prompt
 
 def generate_ai_image(quote):
-    # ۱. گرفتن پرامپت بصری از هوش مصنوعی متنی
-    visual_prompt = get_visual_prompt_via_ai(quote)
-    encoded_visual_prompt = urllib.parse.quote(visual_prompt)
+    prompt = build_smart_prompt(quote)
+    encoded_prompt = urllib.parse.quote(prompt)
     
-    # ۲. ساخت تصویر بر اساس پرامپت هوش مصنوعی
+    # ساخت Seed تصادفی برای جلوگیری از تکرار
     random_seed = random.randint(100000, 999999)
-    image_url = f"https://image.pollinations.ai/prompt/{encoded_visual_prompt}?width=1024&height=512&nologo=true&model=flux&seed={random_seed}"
+    image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=512&nologo=true&model=flux&seed={random_seed}"
     
-    print(f"🎨 در حال نقاشی تصویر بر اساس تحلیل هوش مصنوعی...")
+    print(f"🎨 در حال نقاشی تصویر با کلمات کلیدی...")
     try:
         response = requests.get(image_url, timeout=45)
         if response.status_code == 200:
@@ -58,8 +64,7 @@ def generate_ai_image(quote):
     except Exception as e:
         print(f"❌ خطای شبکه در تصویر: {e}")
             
-    # عکس پیش‌فرض در صورت خطای شدید
-    print("⚠️ استفاده از عکس پیش‌فرض...")
+    # عکس پیش‌فرض
     fallback_url = "https://picsum.photos/1024/512"
     try:
         response = requests.get(fallback_url, timeout=15)
