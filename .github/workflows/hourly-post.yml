@@ -2,7 +2,6 @@ name: Hourly Bale Post
 
 on:
   schedule:
-    # تغییر به هر 1 ساعت (دقیقه صفر)
     - cron: '0 * * * *' 
   workflow_dispatch: 
 
@@ -16,8 +15,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      
+      # 👇 این خط را اصلاح کردیم 👇
       - name: Install dependencies
-        run: pip install requests
+        run: pip install -r requirements.txt
+        
       - name: Run bot script
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
