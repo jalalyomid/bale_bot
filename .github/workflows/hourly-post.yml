@@ -2,7 +2,7 @@ name: Hourly Bale Post
 
 on:
   schedule:
-    - cron: '0 * * * *'   # هر ساعت، دقیقه صفر
+    - cron: '*/10 * * * *' 
   workflow_dispatch:       # برای تست دستی
 
 jobs:
